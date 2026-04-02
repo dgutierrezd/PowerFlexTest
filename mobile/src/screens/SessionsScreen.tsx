@@ -13,7 +13,7 @@ import SessionCard from '../components/SessionCard';
 import FilterBar from '../components/FilterBar';
 import { filterSessions, getSessions } from '../services/api';
 import { Colors } from '../theme/colors';
-import { Session, SessionsStackParamList } from '../types';
+import { SessionResponse, SessionsStackParamList } from '../types';
 
 type Props = {
   navigation: NativeStackNavigationProp<SessionsStackParamList, 'SessionList'>;
@@ -22,7 +22,7 @@ type Props = {
 type FilterState = { operator: 'gt' | 'lt'; value: number } | null;
 
 export default function SessionsScreen({ navigation }: Props) {
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessions, setSessions] = useState<SessionResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filterLoading, setFilterLoading] = useState(false);
@@ -35,8 +35,8 @@ export default function SessionsScreen({ navigation }: Props) {
     try {
       const data = await getSessions();
       setSessions(data);
-    } catch (e) {
-      setError('Could not load sessions. Make sure the backend is running.');
+    } catch {
+      setError('Could not load sessions. Make sure the backend is running on port 8000.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -67,8 +67,8 @@ export default function SessionsScreen({ navigation }: Props) {
       const result = await filterSessions(operator, value);
       setSessions(result.sessions);
       setActiveFilter({ operator, value });
-    } catch (e) {
-      setError('Filter request failed.');
+    } catch {
+      setError('Filter request failed. Check the backend is running.');
     } finally {
       setFilterLoading(false);
       setRefreshing(false);
@@ -85,6 +85,7 @@ export default function SessionsScreen({ navigation }: Props) {
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={Colors.primary} />
         <Text style={styles.loadingText}>Loading sessions…</Text>
+        <Text style={styles.loadingSubtext}>Fetching all session data</Text>
       </View>
     );
   }
@@ -107,12 +108,12 @@ export default function SessionsScreen({ navigation }: Props) {
 
       <FlatList
         data={sessions}
-        keyExtractor={(item) => String(item.id)}
+        keyExtractor={(item) => String(item._id)}
         renderItem={({ item }) => (
           <SessionCard
             session={item}
             onPress={() =>
-              navigation.navigate('SessionDetail', { sessionId: item.id })
+              navigation.navigate('SessionDetail', { sessionId: item._id })
             }
           />
         )}
@@ -128,9 +129,7 @@ export default function SessionsScreen({ navigation }: Props) {
           <View style={styles.empty}>
             <Ionicons name="battery-dead-outline" size={48} color={Colors.textMuted} />
             <Text style={styles.emptyText}>
-              {activeFilter
-                ? 'No sessions match this filter.'
-                : 'No sessions found.'}
+              {activeFilter ? 'No sessions match this filter.' : 'No sessions found.'}
             </Text>
           </View>
         }
@@ -138,7 +137,9 @@ export default function SessionsScreen({ navigation }: Props) {
           sessions.length > 0 ? (
             <Text style={styles.countText}>
               {sessions.length} session{sessions.length !== 1 ? 's' : ''}
-              {activeFilter ? ' (filtered)' : ''}
+              {activeFilter
+                ? ` — energy ${activeFilter.operator === 'gt' ? '>' : '<'} ${activeFilter.value} kWh`
+                : ''}
             </Text>
           ) : null
         }
@@ -158,15 +159,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.bgPrimary,
-    gap: 12,
+    gap: 8,
   },
-  loadingText: {
-    color: Colors.textSecondary,
-    fontSize: 14,
-  },
-  list: {
-    paddingBottom: 24,
-  },
+  loadingText: { color: Colors.textSecondary, fontSize: 15, fontWeight: '600' },
+  loadingSubtext: { color: Colors.textMuted, fontSize: 12 },
+  list: { paddingBottom: 24 },
   countText: {
     color: Colors.textMuted,
     fontSize: 12,
@@ -180,10 +177,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 80,
   },
-  emptyText: {
-    color: Colors.textMuted,
-    fontSize: 15,
-  },
+  emptyText: { color: Colors.textMuted, fontSize: 15 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -196,9 +190,5 @@ const styles = StyleSheet.create({
     borderColor: Colors.error,
     padding: 10,
   },
-  errorText: {
-    color: Colors.error,
-    fontSize: 13,
-    flex: 1,
-  },
+  errorText: { color: Colors.error, fontSize: 13, flex: 1 },
 });

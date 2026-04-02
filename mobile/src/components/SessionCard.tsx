@@ -2,26 +2,17 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../theme/colors';
-import { Session } from '../types';
+import { SessionResponse } from '../types';
 
 interface Props {
-  session: Session;
+  session: SessionResponse;
   onPress: () => void;
 }
 
-/** Returns a scalar energy value regardless of whether the field is a number or array. */
-function resolveEnergy(raw: number | number[] | unknown): number {
-  if (typeof raw === 'number') return raw;
-  if (Array.isArray(raw) && raw.length > 0) return raw[raw.length - 1] as number;
-  return 0;
-}
-
-/** Format date string or unix timestamp to readable format */
-function formatDate(value?: string | number): string {
-  if (!value) return 'N/A';
-  const date = typeof value === 'number' ? new Date(value * 1000) : new Date(value);
-  if (isNaN(date.getTime())) return String(value);
-  return date.toLocaleDateString('en-US', {
+/** Format a unix timestamp (seconds) to a readable string */
+function formatDate(ts?: number): string {
+  if (!ts) return 'N/A';
+  return new Date(ts * 1000).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -30,65 +21,92 @@ function formatDate(value?: string | number): string {
   });
 }
 
-/** Energy level color: red → yellow → green */
+/** Energy accent color: low → red, mid → amber, high → green */
 function energyColor(kwh: number): string {
-  if (kwh < 5) return Colors.error;
-  if (kwh < 15) return Colors.warning;
+  if (kwh < 10) return Colors.error;
+  if (kwh < 20) return Colors.warning;
   return Colors.accent;
 }
 
 export default function SessionCard({ session, onPress }: Props) {
-  const actual = resolveEnergy(session.actual_energy_delivered);
-  const predicted = resolveEnergy(session.predictive_energy_delivered);
-  const efficiency = predicted > 0 ? Math.round((actual / predicted) * 100) : null;
-  const eColor = energyColor(actual);
+  const chartData = session.session?.chart_data;
+  const sessionData = session.session;
+
+  const actual = chartData?.actual_energy_delivered ?? [];
+  const predictive = chartData?.predictive_energy_delivered ?? [];
+
+  // Use last value in series as the "total delivered so far"
+  const actualTotal = actual.length > 0 ? actual[actual.length - 1] : 0;
+  const predictiveTotal = predictive.length > 0 ? predictive[predictive.length - 1] : 0;
+
+  const efficiency =
+    predictiveTotal > 0 ? Math.round((actualTotal / predictiveTotal) * 100) : null;
+
+  const eColor = energyColor(actualTotal);
+  const parkingSpace = session.acs?.parking_space as string | undefined;
+  const vehicleName = sessionData?.vehicle_name;
+  const isDone = sessionData?.is_done_charging;
 
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onPress}
-      activeOpacity={0.78}
-    >
+    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.78}>
       {/* Left accent bar */}
       <View style={[styles.accentBar, { backgroundColor: eColor }]} />
 
       <View style={styles.body}>
-        {/* Row 1: ID + date */}
-        <View style={styles.row}>
+        {/* Row 1: ID badge + status + date */}
+        <View style={styles.topRow}>
           <View style={styles.idBadge}>
             <Ionicons name="flash" size={11} color={Colors.primary} />
-            <Text style={styles.idText}>#{String(session.id)}</Text>
+            <Text style={styles.idText}>#{String(session._id)}</Text>
           </View>
-          <Text style={styles.date}>{formatDate(session.start_time)}</Text>
+
+          <View style={styles.statusRow}>
+            {isDone !== undefined && (
+              <View style={[styles.statusDot, { backgroundColor: isDone ? Colors.accent : Colors.warning }]} />
+            )}
+            <Text style={styles.dateText}>
+              {formatDate(sessionData?.start_time)}
+            </Text>
+          </View>
         </View>
 
-        {/* Row 2: Energy stats */}
+        {/* Row 2: location / vehicle */}
+        {(parkingSpace || vehicleName) ? (
+          <View style={styles.metaRow}>
+            {parkingSpace ? (
+              <View style={styles.metaChip}>
+                <Ionicons name="location" size={10} color={Colors.textMuted} />
+                <Text style={styles.metaText}>{parkingSpace}</Text>
+              </View>
+            ) : null}
+            {vehicleName && vehicleName !== 'Unknown vehicle' ? (
+              <View style={styles.metaChip}>
+                <Ionicons name="car-sport" size={10} color={Colors.textMuted} />
+                <Text style={styles.metaText}>{vehicleName}</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Row 3: Energy stats */}
         <View style={styles.statsRow}>
-          <EnergyStat label="Delivered" value={actual} color={eColor} />
-          <EnergyStat label="Predicted" value={predicted} color={Colors.textSecondary} />
-          {efficiency !== null && (
-            <EfficiencyStat value={efficiency} />
-          )}
+          <EnergyStat label="Delivered" value={actualTotal} color={eColor} />
+          <EnergyStat label="Predicted" value={predictiveTotal} color={Colors.chartPredictive} />
+          {efficiency !== null && <EfficiencyStat value={efficiency} />}
+          {sessionData?.kWh_needed ? (
+            <EnergyStat label="Needed" value={sessionData.kWh_needed} color={Colors.textMuted} />
+          ) : null}
         </View>
       </View>
 
-      {/* Arrow */}
       <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} style={styles.arrow} />
     </TouchableOpacity>
   );
 }
 
-function EnergyStat({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: number;
-  color: string;
-}) {
+function EnergyStat({ label, value, color }: { label: string; value: number; color: string }) {
   return (
-    <View style={styles.statBox}>
+    <View style={styles.stat}>
       <Text style={[styles.statValue, { color }]}>{value.toFixed(1)}</Text>
       <Text style={styles.statUnit}>kWh</Text>
       <Text style={styles.statLabel}>{label}</Text>
@@ -97,9 +115,10 @@ function EnergyStat({
 }
 
 function EfficiencyStat({ value }: { value: number }) {
-  const color = value >= 90 ? Colors.accent : value >= 70 ? Colors.warning : Colors.error;
+  const color =
+    value >= 90 ? Colors.accent : value >= 70 ? Colors.warning : Colors.error;
   return (
-    <View style={styles.statBox}>
+    <View style={styles.stat}>
       <Text style={[styles.statValue, { color }]}>{value}%</Text>
       <Text style={styles.statLabel}>Efficiency</Text>
     </View>
@@ -118,16 +137,10 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     overflow: 'hidden',
   },
-  accentBar: {
-    width: 4,
-    alignSelf: 'stretch',
-  },
-  body: {
-    flex: 1,
-    padding: 14,
-    gap: 10,
-  },
-  row: {
+  accentBar: { width: 4, alignSelf: 'stretch' },
+  body: { flex: 1, padding: 14, gap: 8 },
+
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -141,42 +154,28 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 6,
   },
-  idText: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  date: {
-    color: Colors.textMuted,
-    fontSize: 11,
-  },
-  statsRow: {
+  idText: { color: Colors.primary, fontSize: 12, fontWeight: '700' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  dateText: { color: Colors.textMuted, fontSize: 11 },
+
+  metaRow: { flexDirection: 'row', gap: 8 },
+  metaChip: {
     flexDirection: 'row',
-    gap: 20,
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.bgCardElevated,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
   },
-  statBox: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 2,
-    flexWrap: 'wrap',
-  },
-  statValue: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  statUnit: {
-    fontSize: 10,
-    color: Colors.textMuted,
-    marginBottom: 1,
-  },
-  statLabel: {
-    position: 'absolute',
-    bottom: -14,
-    left: 0,
-    color: Colors.textMuted,
-    fontSize: 10,
-  },
-  arrow: {
-    marginRight: 12,
-  },
+  metaText: { color: Colors.textMuted, fontSize: 10 },
+
+  statsRow: { flexDirection: 'row', gap: 18, flexWrap: 'wrap' },
+  stat: { flexDirection: 'row', alignItems: 'baseline', gap: 2 },
+  statValue: { fontSize: 15, fontWeight: '700' },
+  statUnit: { fontSize: 10, color: Colors.textMuted },
+  statLabel: { display: 'none' }, // shown in detail screen; hidden here for density
+
+  arrow: { marginRight: 12 },
 });
