@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "PowerFlex",
+    "slug": "powerflex",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#060B18"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.powerflex.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#060B18"
+      },
+      "package": "com.powerflex.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "react-native-reanimated"
+    ]
+  }
+}
